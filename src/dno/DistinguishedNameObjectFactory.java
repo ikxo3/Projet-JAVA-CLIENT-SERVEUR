@@ -1,14 +1,13 @@
 package dno;
 
 import dno.DNOExceptions.*;
-
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Factory Singleton. DN et DNO sont private inner classes :
- * inaccessibles à l'extérieur (encapsulation maximale).
+ * Factory Singleton responsable de la création des objets DN et DNO.
+ * Les classes internes sont privées pour garantir l'encapsulation.
  */
 public final class DistinguishedNameObjectFactory {
 
@@ -17,14 +16,29 @@ public final class DistinguishedNameObjectFactory {
 
     private DistinguishedNameObjectFactory() {}
 
+    /**
+     * Retourne l'instance unique de la factory.
+     * @return L'instance unique.
+     */
     public static synchronized DistinguishedNameObjectFactory getInstance() {
         if (INSTANCE == null) INSTANCE = new DistinguishedNameObjectFactory();
         return INSTANCE;
     }
 
+    /**
+     * Définit l'algorithme d'encodage à utiliser.
+     * @param e L'encoder choisi.
+     */
     public void setEncoder(Encoder e) { this.encoder = e; }
+
+    /**
+     * @return L'encoder actuellement configuré.
+     */
     public Encoder getEncoder()       { return encoder; }
 
+    /**
+     * Représente un nom distingué (Name + Code).
+     */
     private static final class DistinguishedName implements Serializable {
         private static final long serialVersionUID = 1L;
         private final String name;
@@ -41,6 +55,9 @@ public final class DistinguishedNameObjectFactory {
         String getCode() { return code; }
     }
 
+    /**
+     * Représente un objet complet (DN + Contenu + Propriétaire).
+     */
     private static final class DistinguishedNameObject implements Serializable {
         private static final long serialVersionUID = 1L;
         private final DistinguishedName dn;
@@ -65,6 +82,9 @@ public final class DistinguishedNameObjectFactory {
         }
     }
 
+    /**
+     * Version publique et sérialisable d'un DNO (sans les détails internes).
+     */
     public static final class PublicView implements Serializable {
         private static final long serialVersionUID = 1L;
         public final String name;
@@ -82,11 +102,18 @@ public final class DistinguishedNameObjectFactory {
         }
     }
 
+    /**
+     * Liste des DNO d'un client (hérite de ArrayList).
+     */
     public static final class DistinguishedNameObjectList
             extends ArrayList<DistinguishedNameObject> {
 
         private static final long serialVersionUID = 1L;
 
+        /**
+         * Convertit la liste interne en liste de PublicView.
+         * @return La liste des vues publiques.
+         */
         public List<PublicView> toPublicViews() {
             List<PublicView> out = new ArrayList<>();
             for (DistinguishedNameObject d : this) out.add(d.toPublicView());
@@ -94,10 +121,17 @@ public final class DistinguishedNameObjectFactory {
         }
     }
 
+    /**
+     * Crée une nouvelle liste vide.
+     * @return La liste vide.
+     */
     public DistinguishedNameObjectList newList() {
         return new DistinguishedNameObjectList();
     }
 
+    /**
+     * Ajoute un objet de type String à la liste.
+     */
     public void addStringObject(DistinguishedNameObjectList list,
                                 String name, String content, String owner)
             throws DNOException {
@@ -111,6 +145,9 @@ public final class DistinguishedNameObjectFactory {
         }
     }
 
+    /**
+     * Ajoute un objet de type Fichier à la liste.
+     */
     public void addFileObject(DistinguishedNameObjectList list,
                               String name, String fileName, byte[] data, String owner)
             throws DNOException {
@@ -124,6 +161,9 @@ public final class DistinguishedNameObjectFactory {
         }
     }
 
+    /**
+     * Tente de décoder un nom à partir d'un code.
+     */
     public String decodeName(String code) throws DNOException {
         ensureEncoder();
         try { return encoder.getNameFromCode(code); }

@@ -1,26 +1,19 @@
 package dno;
 
 import dno.DNOExceptions.*;
-import dno.DistinguishedNameObjectFactory.PublicView;
-import dno.DistinguishedNameObjectFactory.DistinguishedNameObjectList;
-
-import java.io.BufferedReader;
-import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
-import java.io.PrintWriter;
+import dno.DistinguishedNameObjectFactory.*;
+import java.io.*;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.Base64;
-import java.util.Map;
-import java.util.Scanner;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.*;
+import java.util.concurrent.*;
 
+/**
+ * Gère toute la communication réseau : le Serveur et le Client.
+ */
 public final class NetworkProtocol {
 
     public static final int SERVER_PORT = 5555;
@@ -31,12 +24,17 @@ public final class NetworkProtocol {
     // ==========================================================
     //                     SERVEUR
     // ==========================================================
+    /**
+     * Serveur centralisé qui gère les connexions, les métadonnées et le transfert.
+     */
     public static class Server {
         private final Map<String, Meta> metadata = new ConcurrentHashMap<>();
         private final Map<String, PrintWriter> clients = new ConcurrentHashMap<>();
-        // Associe chaque connexion à un nom d'utilisateur pour vérifier l'identité
         private final Map<PrintWriter, String> sessions = new ConcurrentHashMap<>();
 
+        /**
+         * Informations de base sur un objet (sans le contenu).
+         */
         public static final class Meta {
             public final String name;
             public final String owner;
@@ -46,6 +44,10 @@ public final class NetworkProtocol {
             }
         }
 
+        /**
+         * Démarre le serveur et écoute sur le port.
+         * @throws IOException Si le port est déjà utilisé.
+         */
         public void start() throws IOException {
             ServerSocket ss = new ServerSocket(SERVER_PORT);
             System.out.println("********************************");
@@ -56,7 +58,7 @@ public final class NetworkProtocol {
             ExecutorService pool = Executors.newCachedThreadPool();
             while (true) {
                 Socket s = ss.accept();
-                pool.submit(() -> handleConnection(s));
+                pool.submit(() -> handleConnection(s)); // Lambda
             }
         }
 
@@ -76,9 +78,8 @@ public final class NetworkProtocol {
                         out.println("<SERVER> Registered client " + user);
                     }
                     else if ("ADD".equals(cmd) || "FILE".equals(cmd)) {
-                        String name = p[2]; // Le vrai nom de l'objet
+                        String name = p[2];
                         String owner = p[4];
-                        // Vérifier que l'utilisateur est bien celui qu'il prétend être
                         if (!owner.equals(sessions.get(out))) {
                             out.println("<SERVER> Security failed: not your identity.");
                             continue;
@@ -93,31 +94,36 @@ public final class NetworkProtocol {
                         out.println("<SERVER> List Received");
                         for (int i = 2; i < p.length; i++) {
                             String[] t = p[i].split(",");
-                            // Format attendu : name,owner,code,type
                             if (t.length >= 4) metadata.put(t[2], new Meta(t[0], t[1], t[3]));
                         }
                     }
                     else if ("DISPLAY".equals(cmd)) {
-                        System.out.println("display list server");
-                        System.out.println("<SERVER>  list: ");
+                        // On récupère l'utilisateur qui demande l'affichage
+                        String currentUser = sessions.get(out);
+                        if (currentUser == null) {
+                            out.println("<SERVER> Error: You must CONNECT first.");
+                            continue;
+                        }
 
-                        // Construire le texte pour l'affichage côté client
-                        StringBuilder displayText = new StringBuilder("\n<SERVER> list:\n");
+                        System.out.println("display list for client " + currentUser);
+                        System.out.println("<SERVER>  list (filtered for " + currentUser + "): ");
 
+                        StringBuilder displayText = new StringBuilder("\n<SERVER> list for " + currentUser + ":\n");
+
+                        // On filtre les metadata pour ne garder que celles de cet utilisateur
                         metadata.forEach((code, m) -> {
-                            // Préparer le texte pour le client
-                            displayText.append("  ************\n");
-                            displayText.append("     ").append(m.name).append("\n");
-                            displayText.append("  ************\n");
-                            displayText.append("  ").append(code).append("\n");
+                            if (m.owner.equals(currentUser)) {
+                                displayText.append("  ************\n");
+                                displayText.append("     ").append(m.name).append("\n");
+                                displayText.append("  ************\n");
+                                displayText.append("  ").append(code).append("\n");
+                            }
                         });
 
-                        // Envoyer le texte formaté au client pour l'afficher sur son écran
                         out.println(displayText.toString());
                     }
                     else if ("GET".equals(cmd)) {
                         String code = p[1], owner = p[2], requester = p[3];
-                        // Vérifier l'identité du demandeur
                         if (!requester.equals(sessions.get(out))) {
                             out.println("<SERVER> Security failed: not your identity.");
                             continue;
@@ -139,7 +145,6 @@ public final class NetworkProtocol {
                     }
                     else if ("SEND_OBJECT".equals(cmd)) {
                         String code = p[1], owner = p[2], dest = p[3], type = p[4], payload = p[5];
-                        // Vérifier que c'est bien le propriétaire qui envoie l'objet
                         if (!owner.equals(sessions.get(out))) {
                             out.println("<SERVER> Security failed: object owner is not you.");
                             continue;
@@ -153,7 +158,6 @@ public final class NetworkProtocol {
                     }
                     else if ("PRIVATE".equals(cmd)) {
                         String from = p[1], dest = p[2], msg = p[3];
-                        // Vérifier que l'expéditeur est bien celui qui est connecté
                         if (!from.equals(sessions.get(out))) {
                             out.println("<SERVER> Security failed: not your identity.");
                             continue;
@@ -168,7 +172,6 @@ public final class NetworkProtocol {
                     }
                     else if ("DEL".equals(cmd)) {
                         String owner = p[1], code = p[2];
-                        // Vérifier l'identité avant suppression
                         if (!owner.equals(sessions.get(out))) {
                             out.println("<SERVER> Security failed: not your identity.");
                             continue;
@@ -187,6 +190,17 @@ public final class NetworkProtocol {
     // ==========================================================
     //                     CLIENT
     // ==========================================================
+    /**
+     * Interface fonctionnelle pour traiter les messages reçus du serveur.
+     */
+    @FunctionalInterface
+    public interface MessageHandler {
+        void handle(String line);
+    }
+
+    /**
+     * Client qui se connecte au serveur et interagit avec l'utilisateur.
+     */
     public static class Client {
         private final BufferedReader in;
         private final PrintWriter out;
@@ -200,16 +214,21 @@ public final class NetworkProtocol {
             this.in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
             this.out = new PrintWriter(new OutputStreamWriter(socket.getOutputStream()), true);
             this.list = DistinguishedNameObjectFactory.getInstance().newList();
+
             Encoder enc = "HASH".equalsIgnoreCase(encoderName)
-                    ? new Encoder.RandomNumericEncoder()
-                    : new Encoder.RandomNumericEncoder2();
+                    ? new Encoder.HashNumericEncoder()
+                    : new Encoder.RandomNumericEncoder();
 
             DistinguishedNameObjectFactory.getInstance().setEncoder(enc);
 
+            // Utilisation de l'interface fonctionnelle et de la référence de méthode
+            MessageHandler handler = this::handleServerMessage;
             Thread listener = new Thread(() -> {
                 try {
                     String line;
-                    while ((line = in.readLine()) != null) handleServerMessage(line);
+                    while ((line = in.readLine()) != null) {
+                        handler.handle(line);
+                    }
                 } catch (IOException e) { /* ignore */ }
             });
             listener.setDaemon(true);
@@ -239,7 +258,6 @@ public final class NetworkProtocol {
             else if (line.startsWith("<OBJECT>")) {
                 String[] p = line.split("\\|", -1);
                 String owner = p[1], code = p[2], type = p[3], payload = p[4];
-
                 System.out.println("\n<CLIENT> Received from " + owner + " (Code: " + code + ")");
 
                 if (type.startsWith("FILE:")) {
@@ -319,7 +337,6 @@ public final class NetworkProtocol {
                     case "LIST":
                         StringBuilder sb = new StringBuilder("LIST").append(SEP).append(currentUsername);
                         for (PublicView v : list.toPublicViews()) {
-                            // Format : name,owner,code,type
                             sb.append(SEP).append(v.name).append(',').append(v.owner).append(',').append(v.code).append(',').append(v.type);
                         }
                         out.println(sb.toString());
