@@ -46,7 +46,7 @@ public final class NetworkProtocol {
 
         /**
          * Démarre le serveur et écoute sur le port.
-         * @throws IOException Si le port est déjà utilisé.
+         *:: @throws IO Exception Si le port est déjà utilisé.
          */
         public void start() throws IOException {
             ServerSocket ss = new ServerSocket(SERVER_PORT);
